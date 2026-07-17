@@ -1,0 +1,54 @@
+name: Build Aura X
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Fast gate: pure-C++ DSP tests, no JUCE download.
+  dsp-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (tests only)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DAURAX_BUILD_PLUGIN=OFF
+      - name: Build tests
+        run: cmake --build build --parallel
+      - name: Run DSP test suite
+        run: ./build/aurax_tests
+
+  build:
+    needs: dsp-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            targets: AuraX_VST3 AuraX_AU AuraX_Standalone
+          - name: Windows
+            os: windows-latest
+            targets: AuraX_VST3 AuraX_Standalone
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DAURAX_BUILD_TESTS=OFF
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target ${{ matrix.targets }}
+
+      - name: Collect artifacts (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p out
+          cp -R "build/AuraX_artefacts/Release/VST3/Aura X.vst3" out/ 2>/dev/null || cp -R build/AuraX_artefacts/VST3/*.vst3 out/
+          cp -R "build/AuraX_artefacts/Release/AU/Aura X.component" out/ 2>/dev/null || cp -R build/AuraX_artefacts/AU/*.component out/
+          cp -R "build/AuraX_artefacts/Release/Standalone/Aura X.app" out/ 2>/dev/null || cp -R build/AuraX_artefacts/Standalone/*.app out/
+
+      - name: Collect artifacts (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
